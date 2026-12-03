@@ -1,5 +1,4 @@
 import os
-from collections import Counter
 
 # Parse input file
 input = open(os.path.dirname(os.path.realpath(__file__)) + '/day2_input.txt')
@@ -26,7 +25,7 @@ for waypoint in program:
     counts[waypoint] += 1
 print("The distance the program will make the robot travel is:", distance)
 
-# Part 2 - No need to rearrange, the optimal program will be sorted in reverse (still starting with 'r' though)
+# Part 2 - No need to rearrange, the optimal program will be sorted in reverse (still starting with 'r' though), and we can use the counts to calculate the distance
 max_distance = 0
 shift_distance = len(waypoints)
 reversed_waypoints = waypoints[0] + waypoints[1:][::-1]
