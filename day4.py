@@ -13,7 +13,7 @@ input.close()
         - A pattern of length 3 has three slots: _._._, for example
     - To calculate the slots a letter takes up, we run `index mod pattern_size` for all indexes the letter appears in
     - For a pattern of size 2:
-        - 'r' would take up both slots 0 % 2 = 0, 3 % 2 = 1, 9 % 2 = 1
+        - 'r' would take up both slots 0 % 2 = 0, 3 % 2 = 1, 9 % 2 = 1 (r.r)
         - This leaves no room for 'g' and 'b', so 2 won't work
     - For a pattern of size 3:
         - 'r' only takes up the first slot: 0 % 3 = 0, 3 % 3 = 0, 9 % 3 = 0 (r._._)
