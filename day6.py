@@ -89,7 +89,7 @@ for light in light_grid:
     y = (distances_from_corner_one[light] + distances_from_corner_two[light] - length_of_side) / 2
     relative_coordinates[light] = (int(x), int(y))
 
-# Manually examining the relative vs. known coordinates, I was able to confirm the square still axis-aligned (I was worried about arbitrary rotated squares like in day 2)
+# Manually examining the relative vs. known coordinates, I was able to confirm the square still axis-aligned (I was worried about arbitrary rotated squares like in day 3)
 # Depending on which corners were chosen, our relative coordinate system may have been rotated in multiples of 90 degrees, flipped, or both
 # We need to modify our relative coordinate system to align with the known coordinate system's orientation
 
