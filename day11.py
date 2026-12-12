@@ -1,115 +1,185 @@
 import os
+import heapq
+from collections import deque
 
 # Parse input file
-input = open(os.path.dirname(os.path.realpath(__file__)) + '/day11_input.txt')
+input = open(os.path.dirname(os.path.realpath(__file__)) + '/day12_input.txt')
 lines = input.readlines()
 input.close()
 
-# Run through the instructions line-by-line
-def update_acc(acc, line):
-    if 'if' in line:
-        conditional = eval(str(acc) + line[-2] + line[-1])
-        if not conditional:
-            return acc
-    if '+' in line:
-        acc += int(line[4])
-    else:
-        acc = int(line[2]) - acc
-    return acc
+rooms = {}
+x = 0
+while x < len(lines):
+    if lines[x].isspace():
+        x += 1
+        continue
+    label = lines[x].strip().split('"')[1]
+    x += 2
+    recursive = []
+    while x < len(lines) and not lines[x].isspace():
+        recursive.append(lines[x].strip())
+        x += 1
+    x += 1
+    mundane = []
+    while x < len(lines) and not lines[x].isspace():
+        mundane.append(lines[x].strip())
+        x += 1
+    rooms[label] = (recursive, mundane)
 
-acc = 2026
-for line in lines:
-    line = line.strip().split(" ")
-    acc = update_acc(acc, line)
-print("Item '2026' can be found at location", acc)
+directions = {
+    'U': (-1, 0),
+    'D': (1, 0),
+    'L': (0, -1),
+    'R': (0, 1)
+}
 
-# For part 2, rather than keeping track of every possible starting number, we keep track of how many ways we can arrive at each number after each instruction
-# Instead of storing every number individually, we can store ranges of numbers and the number of times they can appear:
-# (0, 0, 1) - Each number from 0 to 0 appears once
-# (1, 4, 2) - Each number from 1 to 4 appears twice
-# (5, inf, 1) - Each number from 5 to infinity appears once
+opposite_directions = {
+    'U': 'D',
+    'D': 'U',
+    'L': 'R',
+    'R': 'L'
+}
 
-# Combine overlapping ranges by adding their counts together, splitting them where necessary
-# i.e. turn [(0,3,5),(2,5,1)] into [(0,1,5),(2,3,6),(4,5,1)]
-def merge_ranges(ranges):
-    # Track the positions where the total count of appearances changes
-    events = {}
-    for minimum, maximum, count in ranges:
-        # Increase the count at the beginning of each range
-        if minimum not in events:
-            events[minimum] = 0
-        events[minimum] += count
-        # Decrease the count immediately after the end of each range
-        if maximum != float('inf'):
-            if maximum + 1 not in events:
-                events[maximum + 1] = 0
-            events[maximum + 1] -= count
+# Rather than expanding the entire maze, we can calculate the cost of traversing each room from one side to another
+# Each room has 12 possible ways to traverse it (U -> D, U -> L, U -> R, D -> U, etc.)
+# If two sides of a room cannot be reached from one another, the cost is infinity
+# We can then use these costs to calculate the cost of traversing larger rooms made up of smaller rooms
 
-    # Walk through the positions in order, keeping a running count of appearances
-    merged = []
-    count = 0
-    previous = None
-    for position in sorted(events):
-        # No need to split the range if the count doesn't change
-        if events[position] == 0:
+# Find the distance from a starting tile to every other reachable tile in a mundane room
+def BFS(room, start):
+    queue = deque([start])
+    distances = {start: 0}
+    while len(queue) > 0:
+        current = queue.popleft()
+        for dy, dx in directions.values():
+            y = current[0] + dy
+            x = current[1] + dx
+            adjacent_tile = (y, x)
+            if y < 0 or x < 0 or y >= len(room) or x >= len(room[y]):
+                continue
+            if adjacent_tile not in distances and room[y][x] == '.':
+                distances[adjacent_tile] = distances[current] + 1
+                queue.append(adjacent_tile)
+    return distances
+
+# Calculate the cost of traveling between each pair of doorways in a mundane room
+def get_mundane_costs(room):
+    size = len(room)
+    midpoint = size // 2
+    doorways = {
+        'U': (0, midpoint),
+        'D': (size - 1, midpoint),
+        'L': (midpoint, 0),
+        'R': (midpoint, size - 1)
+    }
+    costs = {}
+    for entrance, start in doorways.items():
+        # Run a BFS starting from the entrance to find all reachable tiles
+        distances = BFS(room, start)
+        for exit, end in doorways.items():
+            if entrance != exit:
+                costs[(entrance, exit)] = distances.get(end, float('inf'))
+    return costs
+
+# Calculate the initial traversal costs for all mundane rooms
+room_costs = {}
+for label in rooms:
+    room_costs[label] = get_mundane_costs(rooms[label][1])
+
+# When traversing a recursive room, we no longer keep track of individual tiles
+# Instead, we keep track of which smaller room we're in and which doorway we're standing at
+# (2, 3, 'L') - Standing at the left doorway of the room at row 2, column 3
+# From this position, we can either:
+# 1. Cross into the room to our left, arriving at (2, 2, 'R') at a cost of 1 step
+# 2. Travel through our current room to another doorway, using its previously calculated traversal cost
+
+# Find the cheapest way to reach every doorway from any of the given starting doorways
+def dijkstra(room, room_costs, starting_doorways):
+    distances = {}
+    queue = []
+
+    # All starting doorways can be reached at a cost of 0
+    for doorway in starting_doorways:
+        distances[doorway] = 0
+        heapq.heappush(queue, (0, doorway))
+
+    while len(queue) > 0:
+        distance, current = heapq.heappop(queue)
+        y, x, doorway = current
+
+        # Ignore paths that are more expensive than one we've already found
+        if distance > distances[current]:
             continue
-        # Every number between two events has the same count
-        if previous is not None and count > 0:
-            merged.append((previous, position - 1, count))
-        # Update the starting position and count for the next range
-        count += events[position]
-        previous = position
-    # If the count never drops back to 0, the last range extends to infinity
-    if count > 0:
-        merged.append((previous, float('inf'), count))
-    return merged
 
-# Apply an instruction to an entire range instead of each individual number
-def transform_range(minimum, maximum, line):
-    # Addition shifts both ends of the range (1-5 + 10 becomes 11-15)
-    if '+' in line:
-        offset = int(line[4])
-        return minimum + offset, maximum + offset
-    # Subtraction in this form flips the range (10 - 1-5 becomes 5-9)
-    else:
-        offset = int(line[2])
-        return offset - maximum, offset - minimum
+        # Cross into the adjacent room through our current doorway
+        dy, dx = directions[doorway]
+        new_y, new_x = y + dy, x + dx
+        if 0 <= new_y < len(room) and 0 <= new_x < len(room[new_y]):
+            # Enter through the opposite doorway of the adjacent room
+            adjacent = (new_y, new_x, opposite_directions[doorway])
+            new_distance = distance + 1
+            if new_distance < distances.get(adjacent, float('inf')):
+                distances[adjacent] = new_distance
+                heapq.heappush(queue, (new_distance, adjacent))
 
-# Start with every possible integer appearing exactly once
-ranges = [(-float('inf'), float('inf'), 1)]
+        # Travel through our current room to one of its other doorways
+        label = room[y][x]
+        for exit in directions:
+            if exit == doorway:
+                continue
+            # Use the traversal cost calculated at the previous level of recursion
+            traversal_cost = room_costs[label].get((doorway, exit), float('inf'))
+            adjacent = (y, x, exit)
+            new_distance = distance + traversal_cost
+            if new_distance < distances.get(adjacent, float('inf')):
+                distances[adjacent] = new_distance
+                heapq.heappush(queue, (new_distance, adjacent))
 
-for line in lines:
-    line = line.strip().split()
-    new_ranges = []
-    for minimum, maximum, count in ranges:
-        # If there's no conditional, transform the entire range
-        if 'if' not in line:
-            new_minimum, new_maximum = transform_range(minimum, maximum, line)
-            new_ranges.append((new_minimum, new_maximum, count))
-            continue
-        # Split the range into numbers that satisfy the condition and numbers that don't
-        # i.e. a range of 1-10 with a condition of acc > 5 becomes 6-10 (true) and 1-5 (false)
-        # Ranges that are outside the condition threshold entirely (such as (-10,-1)) should remain unchanged
-        operator = line[-2]
-        threshold = int(line[-1])
-        if operator == '<':
-            true_minimum, true_maximum = minimum, min(maximum, threshold - 1)
-            false_minimum, false_maximum = max(minimum, threshold), maximum
-        else:
-            true_minimum, true_maximum = max(minimum, threshold + 1), maximum
-            false_minimum, false_maximum = minimum, min(maximum, threshold)
-        # Transform the true range
-        if true_minimum <= true_maximum:
-            new_minimum, new_maximum = transform_range(true_minimum, true_maximum, line)
-            new_ranges.append((new_minimum, new_maximum, count))
-        # Leave the false range unchanged
-        if false_minimum <= false_maximum:
-            new_ranges.append((false_minimum, false_maximum, count))
-    # Combine overlapping ranges
-    ranges = merge_ranges(new_ranges)
+    return distances
 
-# Find the range with 2026 in it and print the count for it
-for minimum, maximum, count in ranges:
-    if minimum <= 2026 <= maximum:
-        print("The number of location IDs that corresponding to item '2026' is", count)
-        break
+# Calculate the cost of traveling between each pair of sides of a recursive room
+def get_recursive_costs(room, room_costs):
+    # Find every possible doorway along each side of the room
+    doorways = {
+        'U': [(0, x, 'U') for x in range(len(room[0]))],
+        'D': [(len(room) - 1, x, 'D') for x in range(len(room[-1]))],
+        'L': [(y, 0, 'L') for y in range(len(room))],
+        'R': [(y, len(room[y]) - 1, 'R') for y in range(len(room))]
+    }
+
+    costs = {}
+    for entrance in directions:
+        # Find the cheapest way to reach every doorway from any entrance along this side
+        distances = dijkstra(room, room_costs, doorways[entrance])
+
+        # Find the cheapest doorway to reach along each of the other three sides
+        for exit in directions:
+            if entrance == exit:
+                continue
+            minimum = float('inf')
+            for doorway in doorways[exit]:
+                minimum = min(minimum, distances.get(doorway, float('inf')))
+            costs[(entrance, exit)] = minimum
+
+    return costs
+
+# The input is designed such that we can reduce every recursive room to just its 12 traversal costs
+# Rather than actually expanding the rooms, we repeatedly calculate new traversal costs using the previous costs
+# Level 0 - Mundane rooms
+# Level 1 - Recursive rooms containing mundane rooms
+# Level 2 - Recursive rooms containing level 1 rooms
+# ...
+# Level 9 - Recursive rooms containing level 8 rooms
+
+for level in range(1, 10):
+    new_room_costs = {}
+
+    for label in rooms:
+        new_room_costs[label] = get_recursive_costs(rooms[label][0], room_costs)
+
+    # Only update the costs after calculating them for every room, since every room at this level
+    # needs to use the costs from the previous level
+    room_costs = new_room_costs
+
+# Find the cheapest way to travel from the left side of room T to its right side
+print("The fewest steps required to traverse room T is", room_costs['T'][('L', 'R')])
